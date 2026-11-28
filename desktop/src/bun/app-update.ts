@@ -1,6 +1,7 @@
 import { Updater } from "electrobun/main";
 import type { AppUpdateStatus } from "../../../shared/types";
 import { devBuildInfo, devBuildMessage } from "./dev-build";
+import { installFolderWritable, READ_ONLY_INSTALL_MESSAGE } from "./install-folder";
 import { notifyOnce } from "./update-notify";
 
 // MARK: App self-update
@@ -41,6 +42,9 @@ export class AppUpdater {
   private onChange: () => void = () => {};
   // Coalesces an overlapping manual check and periodic tick into one run.
   private checking: Promise<AppUpdateStatus> | null = null;
+  // In a read-only install folder, checks still report a newer version, but
+  // nothing is downloaded or installed.
+  private readOnly = !installFolderWritable(process.execPath);
 
   setOnChange(cb: () => void): void {
     this.onChange = cb;
@@ -136,6 +140,15 @@ export class AppUpdater {
       const res = await Updater.checkForUpdate();
       if (res.error) {
         this.set({ phase: "error", message: res.error, progress: null });
+        return this.status;
+      }
+      if (this.readOnly) {
+        this.set({
+          phase: "disabled",
+          availableVersion: res.updateAvailable ? res.version : null,
+          message: READ_ONLY_INSTALL_MESSAGE,
+          progress: null,
+        });
         return this.status;
       }
       if (!res.updateAvailable) {
