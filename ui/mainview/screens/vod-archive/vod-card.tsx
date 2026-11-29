@@ -10,9 +10,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { getDaemonClient, type VOD } from "@/lib/daemon"
+import { getDaemonClient, type RetentionForecast, type VOD } from "@/lib/daemon"
+import { FavoriteButton, MarkBadges, ProtectionIcon } from "./cleanup"
 import { platformDisplayName } from "@/data/supported-platforms"
 import { cn } from "@/lib/utils"
 import {
@@ -26,7 +30,10 @@ import {
   FolderOpen,
   Info,
   Loader2,
+  Lock,
+  LockOpen,
   RefreshCw,
+  Star,
   Trash2,
   TriangleAlert,
 } from "lucide-react"
@@ -76,6 +83,33 @@ type Props = {
   selectable: boolean
   selected: boolean
   onSelectChange: (session: VOD, shiftKey: boolean) => void
+  // When cleanup is expected to delete it, if within a week.
+  due?: RetentionForecast
+  // Reports a favorite change as it is made, so the grid shows it at once.
+  onFavorite: (session: VOD, favorite: boolean) => void
+  // Adds or removes protection at one level: this VOD, its streamer, or its
+  // platform.
+  onProtect: (session: VOD, scope: "vod" | "streamer" | "platform", on: boolean) => void
+}
+
+// protectLevels lists the protection a card's menu offers, with the words to
+// add and to remove each.
+function protectLevels(s: VOD): { scope: "vod" | "streamer" | "platform"; add: string; remove: string }[] {
+  const out: { scope: "vod" | "streamer" | "platform"; add: string; remove: string }[] = [
+    { scope: "vod", add: "This recording", remove: "Stop protecting this recording" },
+  ]
+  if (s.platform && s.username) {
+    out.push({
+      scope: "streamer",
+      add: `All of ${s.username}'s recordings`,
+      remove: `Stop protecting all of ${s.username}'s`,
+    })
+  }
+  if (s.platform) {
+    const p = platformDisplayName(s.platform)
+    out.push({ scope: "platform", add: `All ${p} recordings`, remove: `Stop protecting all ${p}` })
+  }
+  return out
 }
 
 function openFile(s: VOD, file: string): void {
@@ -124,7 +158,11 @@ export const VodCard = React.memo(function VodCard({
   selectable,
   selected,
   onSelectChange,
+  due,
+  onFavorite,
+  onProtect,
 }: Props) {
+  const protectedBy = new Set(s.protected_by ?? [])
   const key = sessionKey(s)
   // Anchor for the parts-list popover (the whole card).
   const cardRef = useRef<HTMLDivElement | null>(null)
@@ -193,15 +231,30 @@ export const VodCard = React.memo(function VodCard({
           session={!busy && files.length > 1}
           scrub={busy ? undefined : scrubFiles(files, s.duration_sec)}
         />
+      </button>
+      {/* Top-right overlay: part count, protection, favorite. Outside the
+          thumbnail button, since the star is a control of its own. */}
+      <span className="absolute top-1.5 right-1.5 flex items-center gap-1">
         {files.length > 1 && (
-          <Badge
-            variant="secondary"
-            className="absolute top-1.5 right-1.5 font-normal shadow"
-          >
+          <Badge variant="secondary" className="pointer-events-none font-normal shadow">
             {files.length} parts
           </Badge>
         )}
-      </button>
+        <ProtectionIcon
+          session={s}
+          className="flex h-6 w-6 items-center justify-center rounded-md bg-background/85 shadow"
+        />
+        <FavoriteButton
+          session={s}
+          onChanged={onFavorite}
+          className={cn(
+            "bg-background/85 shadow hover:bg-background",
+            // Out of the layout, not just transparent, so the part count sits
+            // at the edge until the star shows.
+            !s.favorite && "hidden group-focus-within:inline-flex group-hover:inline-flex",
+          )}
+        />
+      </span>
       {selectable && (
         // Rendered outside the thumbnail button: nesting an interactive control
         // inside a button is invalid, and the click must not open the player.
@@ -245,6 +298,7 @@ export const VodCard = React.memo(function VodCard({
             <span className="truncate text-sm font-medium">unknown</span>
           )}
           <span className="flex shrink-0 items-center gap-1">
+            <MarkBadges session={s} due={due} lock={false} />
             {s.platform && (
               <Badge variant="outline" className="font-normal">
                 {platformDisplayName(s.platform)}
@@ -330,6 +384,49 @@ export const VodCard = React.memo(function VodCard({
                 <DropdownMenuItem onClick={() => void copyText(s.dir)}>
                   <Copy className="h-4 w-4" /> Copy path
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    onFavorite(s, !s.favorite)
+                    void getDaemonClient()
+                      .markVODs([s.dir], { favorite: !s.favorite })
+                      .catch(() => onFavorite(s, !!s.favorite))
+                  }}
+                >
+                  <Star className="h-4 w-4" />
+                  {s.favorite ? "Remove from favorites" : "Add to favorites"}
+                </DropdownMenuItem>
+                {!readOnly && (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                      <Lock className="h-4 w-4" /> Protect from cleanup
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="min-w-56">
+                      {/* Adds first, then removals in red, so the destructive
+                          choices sit apart at the end. */}
+                      {protectLevels(s)
+                        .filter((l) => !protectedBy.has(l.scope))
+                        .map((l) => (
+                          <DropdownMenuItem key={l.scope} onClick={() => onProtect(s, l.scope, true)}>
+                            <Lock className="h-4 w-4" />
+                            {l.add}
+                          </DropdownMenuItem>
+                        ))}
+                      {protectLevels(s)
+                        .filter((l) => protectedBy.has(l.scope))
+                        .map((l) => (
+                          <DropdownMenuItem
+                            key={l.scope}
+                            variant="destructive"
+                            onClick={() => onProtect(s, l.scope, false)}
+                          >
+                            <LockOpen className="h-4 w-4" />
+                            {l.remove}
+                          </DropdownMenuItem>
+                        ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
                 {isMergeable(s) && !busy && !readOnly && (
                   <>
                     <DropdownMenuSeparator />
