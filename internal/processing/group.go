@@ -45,6 +45,14 @@ func (j *job) processGroupJob(ctx context.Context, logger *slog.Logger, s *Servi
 	case outExists:
 		logger.Warn("Resuming group from existing output", "output", j.groupOutput)
 	default:
+		queued, err := s.fileMoveQueued(ctx, j.vod.SessionID, j.groupOutput)
+		if err != nil {
+			return err
+		}
+		if queued {
+			logger.Info("Group already produced and queued for move", "output", j.groupOutput)
+			return nil
+		}
 		return fmt.Errorf("group %s: inputs missing and no output present", j.groupOutput)
 	}
 
