@@ -654,7 +654,11 @@ export default function VODArchive() {
     <>
       <ConnectionBanner />
       <LowSpaceBanner />
-      <UnavailableRootsBanner roots={unavailableRoots} />
+      <UnavailableRootsBanner
+        roots={unavailableRoots}
+        scanning={daemonScanning}
+        onRechecked={() => refresh()}
+      />
       <HEVCPlaybackBanner />
       <div className="m-4 flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
