@@ -37,7 +37,9 @@ jobs:
       AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
       # Creates the Sentry release; those steps are skipped while unset.
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -234,11 +236,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             name: macos-arm64
             installer: '*macos-arm64*.dmg'
             friendly: VodLabs-Recorder-macOS-arm64.dmg
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             name: macos-x64
             installer: '*macos-x64*.dmg'
             friendly: VodLabs-Recorder-macOS-x64.dmg
@@ -260,7 +262,9 @@ jobs:
     env:
       # Read by scripts/sign-win-bundle.ts during the Windows build.
       WINDOWS_SIGN_ENDPOINT: ${{ vars.WINDOWS_SIGN_ENDPOINT }}
-      WINDOWS_SIGN_ACCOUNT: ${{ vars.WINDOWS_SIGN_ACCOUNT }}
+      # Empty on a manual run, which builds unsigned: Azure takes the signing
+      # login only from the release environment.
+      WINDOWS_SIGN_ACCOUNT: ${{ github.event_name == 'push' && vars.WINDOWS_SIGN_ACCOUNT || '' }}
       WINDOWS_SIGN_PROFILE: ${{ vars.WINDOWS_SIGN_PROFILE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -508,9 +512,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15 # Apple Silicon
+          - runner: macos-26 # Apple Silicon
             arch: arm64
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             arch: amd64
     runs-on: ${{ matrix.runner }}
     permissions:
