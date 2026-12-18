@@ -210,7 +210,8 @@ it), and a real QR sign-in completed with the account showing Active.
 
 ### The built artefact
 
-Built with this patch and `electrobun-2.0.7-win-native-strings.patch` (below).
+Built with this patch, `electrobun-2.0.7-win-native-strings.patch` and
+`electrobun-2.0.7-win-proxy.patch` (below).
 
 `desktop/native/win-x64/libNativeWrapper.dll` and
 `desktop/native/win-arm64/libNativeWrapper.dll` are the patched builds, committed
@@ -224,16 +225,17 @@ release it was built from; the native ABI changes between releases, so the hook 
 when that is not the release being built.
 
 The committed copies are `v2.0.7` builds, from
-`ecf2f0ca8d273c49f51907b26d86178669a0ecec`, built by workflow run 49818481426:
+`ecf2f0ca8d273c49f51907b26d86178669a0ecec`, built by workflow run 50224510694:
 
-- x64: SHA-256 `9fb4bf6071c9339a1c3c8903ab37ff490d42a764945ea569ada19ff8400ec48c`.
-- arm64: SHA-256 `c16aaa0de80ba304796a9d33921d941069a9d4fe8330ea53f93acc158b46fae8`.
+- x64: SHA-256 `bea62c84820012a4b6ed6c57a849ff065ed7324f06a406ed9caadcd42a928f77`.
+- arm64: SHA-256 `4e59e2325f7cf4ce9950f8f667b0ef652b10bc9b42c42cbbd812a27eb2280601`.
 
 ### Rebuilding
 
 `.github/workflows/electrobun-native-win.yml` checks out the pinned electrobun
-tag, applies `electrobun-<version>-win-cookie-api.patch` and then
-`electrobun-<version>-win-native-strings.patch`, and builds with Hutch
+tag, applies `electrobun-<version>-win-cookie-api.patch`,
+`electrobun-<version>-win-native-strings.patch` and
+`electrobun-<version>-win-proxy.patch`, in that order, and builds with Hutch
 the way upstream's release workflow does, natively on an x64 and an ARM64
 runner. It runs by hand from the Actions tab, and by itself on a pull request
 that changes a Windows patch. Commit each artifact to
@@ -253,6 +255,7 @@ and Hutch (`irm https://hutch.blackboard.sh/hutch/install.ps1 | iex`).
     cd electrobun
     git apply ..\recorder\patches\electrobun-2.0.7-win-cookie-api.patch
     git apply ..\recorder\patches\electrobun-2.0.7-win-native-strings.patch
+    git apply ..\recorder\patches\electrobun-2.0.7-win-proxy.patch
     cd package
     hutch run install
     call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat" x64
@@ -316,6 +319,37 @@ fallback each time.
 misses most small blocks even in a program that does nothing but leak them.
 
 The arm64 library is built from the same patch but has not been run.
+
+## `electrobun-2.0.7-win-proxy.patch`
+
+Against the same file, cut on top of
+`electrobun-2.0.7-win-native-strings.patch`: apply the three Windows patches
+in order. Lets the app give its webviews Recorder's proxy.
+
+Chromium can't sign in to a SOCKS5 proxy, so WebView2 can't use the user's
+proxy itself. The daemon's relay stands in: a SOCKS5 proxy on 127.0.0.1 that
+asks no sign-in of a program running as the same Windows user (it looks up the
+connection's owning process with `GetExtendedTcpTable` and compares its token's
+user), and forwards through the user's proxy.
+
+- `setWebviewProxyServer("socks5://127.0.0.1:<port>")`, or `""` for none,
+  sets what every WebView2 environment created afterwards gets:
+  `--proxy-server`, `--host-resolver-rules` mapping every name but this
+  computer's to "not found" (Chromium then looks nothing up itself, prefetch
+  included; a SOCKS5 proxy gets host names), and
+  `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`. Anything but a
+  SOCKS5 proxy on 127.0.0.1 is refused, so the value can't add other browser
+  arguments. The wrapper logs each webview it creates that way.
+- WebView2 fixes an environment's arguments, and an environment for a profile
+  already in use must match the first, so `desktop/src/bun/webview-proxy.ts`
+  sets it once at launch, before the first window, from `config.toml`.
+  `desktop/src/bun/proxy-gate.ts` keeps windows closed while the setting says
+  otherwise.
+
+Microsoft's `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` would need no rebuild, but
+its documentation disagrees on whether it adds to or replaces the arguments set
+in code, and replacing them would silently drop Electrobun's own and the
+same-origin policy fix above.
 
 ## `electrobun-2.0.7-linux-cookie-api.patch`
 
