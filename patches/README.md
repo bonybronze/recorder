@@ -546,7 +546,8 @@ Against `blackboardsh/electrobun` at tag `v2.0.7`, file
 `package/src/native/macos/nativeWrapper.mm`. Stops the macOS wrapper leaking
 the strings it hands to the SDK, which grew the app a little with every hidden
 fetch, login or page-check window it built (issue 227). Those windows close
-after a minute idle and are rebuilt on the next request.
+after a minute idle and are rebuilt on the next request. It also makes
+`sessionSetCookie` keep a cookie's HttpOnly flag (item 4).
 
 1. **Webview init strings.** `initWebview` `strdup`ed the URL, partition, both
    preload scripts (Electrobun's own is about 5 KB) and views root of every
@@ -573,6 +574,14 @@ after a minute idle and are rebuilt on the next request.
    freed that pointer and replaced it: a double free as soon as the SDK frees
    what it is given. The answer is now kept under a lock and dropped once the
    wait has given up, and the caller always gets its own copy.
+
+4. **`sessionSetCookie` dropping HttpOnly.** The cookie it built never
+   carried HttpOnly, and WebKit's cookie store ignores a cookie without it
+   that would replace an HttpOnly one, while still reporting success. So
+   `keepSessionCookies` could not date an HttpOnly session cookie (CHZZK's
+   `NID_AUT`, FC2 Live's `fcus`), and those logins ended with the app. The
+   flag now goes on the cookie when the caller sets `httpOnly`, as the
+   Windows and Linux wrappers already do.
 
 `getAllDisplays` and `getPrimaryDisplay` already return a fresh `strdup` on
 every path, so the SDK patch alone stops those. `getCursorScreenPoint` returns
@@ -620,10 +629,10 @@ beside it is not the release being built.
 
 The committed copies are `v2.0.7` builds, from
 `ecf2f0ca8d273c49f51907b26d86178669a0ecec` with this patch applied, built by
-workflow run 49791180099:
+workflow run 50561085880:
 
-- x64: SHA-256 `11a55b748f51eb30d12ef5f3fba8c2f3ea1c786017baa4e1df29cdd04d8e68db`.
-- arm64: SHA-256 `29012c1e1005b56e6dfc48908e212d52c02ccd2a3dd78789e104206bf3982401`.
+- x64: SHA-256 `b6ca6502c87ec1fe70f45e6d88c7516751125fa075b3263870e6887e3128155c`.
+- arm64: SHA-256 `88e77b6d9219dea1271833811320e3251ed9ba88fca16cec55b09c19ab95790a`.
 
 ### Rebuilding
 
