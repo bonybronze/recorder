@@ -3,6 +3,7 @@ package vlapi
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -78,6 +79,8 @@ type Service struct {
 	// the daemon after startup; nil answers them as unavailable.
 	accountCtl AccountController
 	sharingCtl SharingController
+	// tagsMu serializes Tag edits, which load, change and write streamers.toml.
+	tagsMu sync.Mutex
 	// proxyCtl serves proxy.*. Installed by the daemon after startup; nil
 	// answers them as unavailable.
 	proxyCtl ProxyController
@@ -155,6 +158,7 @@ func Init(
 	streamersGroup.AddEndpoint("finish_recording", micro.HandlerFunc(vs.handleFinishRecording))
 	streamersGroup.AddEndpoint("set_variant", micro.HandlerFunc(vs.handleSetStreamerVariant))
 	streamersGroup.AddEndpoint("set_options", micro.HandlerFunc(vs.handleSetStreamerOptions))
+	vs.addTagsEndpoints(ms)
 	configGroup := ms.AddGroup("config")
 	configGroup.AddEndpoint("get", micro.HandlerFunc(vs.handleGetConfig))
 	configGroup.AddEndpoint("set", micro.HandlerFunc(vs.handleSetConfig))
