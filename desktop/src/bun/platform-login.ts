@@ -13,7 +13,7 @@ import { DaemonError } from "../../../shared/daemon/connection";
 import type { DaemonSession } from "../../../shared/daemon/session";
 import { Subjects } from "../../../shared/daemon/subjects";
 import type { PlatformInfo, LoginFlow, StorageCookie } from "../../../shared/types";
-import { COOKIE_PREFIX, withLoginView } from "./browser-context";
+import { COOKIE_PREFIX, SITE_DATA, withLoginView, withPartitionCookies } from "./browser-context";
 import { lendGoogleSignIn, returnGoogleSignIn } from "./google-sign-in";
 import { enableLoginPopups } from "./login-popups";
 import { createPartitionedWindow } from "./partitioned-window";
@@ -323,14 +323,27 @@ export function cannotReadLogins(err: unknown): err is DaemonError {
   );
 }
 
-// wipePartition clears the login partition's web data. clearStorageData alone
-// doesn't reliably clear cookies, so this also clears the cookie jar
-// explicitly, then removes any survivors one by one. Returns whether the jar
-// ended up empty.
-function wipePartition(partition: string): boolean {
+// wipePartition clears the login partition's web data. The data can only be
+// reached through one of the partition's live webviews (on Windows, clearing
+// without one does nothing and the jar reads empty), so its hidden view is
+// opened for it. Returns whether the jar ended up empty; a view that can't be
+// opened leaves the data in place.
+async function wipePartition(partition: string): Promise<boolean> {
+  try {
+    return await withPartitionCookies(partition, () => clearPartition(partition));
+  } catch (err) {
+    console.error(`platform login: no view to wipe with (${partition})`, err);
+    return false;
+  }
+}
+
+// clearPartition is wipePartition's work, run while a webview of the partition
+// is live. clearStorageData alone doesn't reliably clear cookies, so this also
+// clears the cookie jar explicitly, then removes any survivors one by one.
+function clearPartition(partition: string): boolean {
   const s = Session.fromPartition(partition);
   try {
-    s.clearStorageData("all");
+    s.clearStorageData(SITE_DATA);
   } catch (err) {
     console.error(`platform login: clearStorageData failed (${partition})`, err);
   }
@@ -388,7 +401,7 @@ export async function runPlatformLogin(
     return null;
   });
   if (!stored?.healthy) {
-    wipePartition(partition);
+    await wipePartition(partition);
   }
   // With sharing on, the window starts signed in to Google.
   await lendGoogleSignIn(platform, login, partition);
@@ -664,5 +677,5 @@ export async function signOutPlatform(
   platform: string,
 ): Promise<void> {
   await session.request(Subjects.platformLoginRemove, { platform });
-  wipePartition(partitionFor(platform));
+  await wipePartition(partitionFor(platform));
 }
