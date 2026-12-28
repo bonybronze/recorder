@@ -231,6 +231,8 @@ func (j *job) concatGroup(ctx context.Context, logger *slog.Logger, inputs []str
 			filepath.Base(outPath), strings.Join(codecs, ", "))
 	}
 
+	j.clockSec = clockSpan(runs)
+
 	// Runs under differing inits are remuxed one by one and the results
 	// joined; the HLS demuxer applies only the first init it reads.
 	remux := mixedInits(runs)
@@ -423,11 +425,18 @@ func (j *job) verifyGroupLength(
 	if !groupTooShort(inBytes, outBytes, wantSec, gotSec) && lostSec <= lostSlackSec {
 		return nil
 	}
+	if !stopped && wantSec > 0 && j.wholeByClock(inBytes, outBytes, gotSec) {
+		logger.Warn("Playlists run longer than their media; the group is whole by its size and timestamps",
+			"output", filepath.Base(outPath), "input_bytes", inBytes, "output_bytes", outBytes,
+			"playlist_sec", wantSec, "timestamps_sec", j.clockSec, "output_sec", gotSec)
+		return nil
+	}
 
 	logger.Error("Group output is much shorter than its parts",
 		"output", filepath.Base(outPath),
 		"input_bytes", inBytes, "output_bytes", outBytes,
 		"input_sec", wantSec, "output_sec", gotSec,
+		"timestamps_sec", j.clockSec,
 		"unread_sec", j.unreadSec,
 		"parts", describeParts(parts),
 		"fragments", describeFragments(parts),
@@ -447,6 +456,16 @@ func (j *job) verifyGroupLength(
 	}
 	return fmt.Errorf("group %s came out short (%d of %d bytes, %.0f of %.0fs); its parts are kept",
 		filepath.Base(outPath), outBytes, inBytes, gotSec, wantSec)
+}
+
+// wholeByClock reports whether an output holds all its MPEG-TS input whatever
+// the playlists say: nearly every byte is there, it runs as long as the media's
+// own timestamps, and none of those went backwards. Some origins tag segments
+// as longer than they are. Time squeezed together at a clock restart keeps the
+// bytes too, but leaves timestamps behind that ffmpeg had to move.
+func (j *job) wholeByClock(inBytes, outBytes int64, gotSec float64) bool {
+	return j.clockSec > 0 && j.ffmpegNonMonotonic == 0 &&
+		float64(outBytes) >= float64(inBytes)*0.9 && gotSec >= j.clockSec*0.99-1
 }
 
 // lostSlackSec is how much media a join may lose before its group fails.
