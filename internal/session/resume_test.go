@@ -130,7 +130,11 @@ func TestBroadcastOver(t *testing.T) {
 		{"paused", streamer.StreamerState{Status: streamer.StatusPaused, LastLiveStart: cp.LiveStart}, false},
 		{"offline", streamer.StreamerState{Status: streamer.StatusOffline}, true},
 		{"removed", streamer.StreamerState{Status: streamer.StatusRemoved}, true},
-		{"restricted", streamer.StreamerState{Status: streamer.StatusRestricted}, true},
+		{"restricted", streamer.StreamerState{Status: streamer.StatusRestricted, LastLiveStart: cp.LiveStart}, false},
+		{"restricted, no start time", streamer.StreamerState{Status: streamer.StatusRestricted}, false},
+		{"restricted in a new broadcast", streamer.StreamerState{Status: streamer.StatusRestricted, LastLiveStart: cp.LiveStart + 60}, true},
+		{"login turned away", streamer.StreamerState{Status: streamer.StatusAuthRequired, LastLiveStart: cp.LiveStart}, false},
+		{"account gone", streamer.StreamerState{Status: streamer.StatusInvalid}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -464,6 +468,25 @@ func TestRegistryResumesOrFinishes(t *testing.T) {
 		})
 		if jobs := drain(ch); len(jobs) != 2 {
 			t.Fatalf("offline should finish the session: %+v", jobs)
+		}
+	})
+	t.Run("restricted status waits for the stream to come back", func(t *testing.T) {
+		r, ch := resumeRegistry(t)
+		cp := heldCheckpoint(t)
+		if err := r.resume.hold(cp); err != nil {
+			t.Fatal(err)
+		}
+		r.settleInterrupted(context.Background(), streamer.StreamerState{
+			StreamerRef:   streamer.StreamerRef{StreamerKey: resumeKey},
+			Status:        streamer.StatusRestricted,
+			LastLiveStart: cp.LiveStart,
+		})
+		if jobs := drain(ch); len(jobs) != 0 {
+			t.Fatalf("restricted must not finish the session: %+v", jobs)
+		}
+		got := r.takeResumable(liveState(cp.LiveStart))
+		if got == nil || got.SessionID != cp.SessionID {
+			t.Fatal("the session should resume once the stream is back")
 		}
 	})
 	t.Run("nothing is sent once the registry is closed", func(t *testing.T) {

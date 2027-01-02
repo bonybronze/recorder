@@ -305,10 +305,12 @@ func newBroadcast(cp *checkpoint, str streamer.StreamerState) bool {
 
 // broadcastOver reports whether a status update shows that an interrupted
 // session's broadcast has ended, so it can be finished without waiting out the
-// resume window.
+// resume window. Restricted and auth_required withhold the stream of a
+// broadcast that is still on, and it can come back within the window.
 func broadcastOver(cp *checkpoint, str streamer.StreamerState) bool {
 	switch str.Status {
-	case streamer.StatusLive, streamer.StatusPaused:
+	case streamer.StatusLive, streamer.StatusPaused,
+		streamer.StatusRestricted, streamer.StatusAuthRequired:
 		return newBroadcast(cp, str)
 	case streamer.StatusUnknown:
 		return false
